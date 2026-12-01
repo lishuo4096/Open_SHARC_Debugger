@@ -140,6 +140,12 @@ Open_SHARC_Debugger/
 
 ---
 
+## 硬件开源地址
+
+https://oshwhub.com/lishuo123/project_kgjkfaun
+
+---
+
 ## ⚠️ 免责声明
 
 本项目基于公开技术文档及 USB 通信协议分析，在 CH32H417 平台上**完全独立编写**了兼容 ICE-2000 通信协议的固件与硬件设计，旨在探索嵌入式调试器与开发环境的互操作性。
