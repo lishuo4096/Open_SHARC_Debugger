@@ -46,6 +46,11 @@
       <type>2</type>
       <locationURI>PARENT-1-PROJECT_LOC/Common/Common</locationURI>
     </link>
+    <link>
+      <name>Recovery</name>
+      <type>2</type>
+      <locationURI>PARENT-1-PROJECT_LOC/Common/Recovery</locationURI>
+    </link>
   </linkedResources>
   <filteredResources>
     <filter>

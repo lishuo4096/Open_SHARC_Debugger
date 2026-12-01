@@ -1,45 +1,60 @@
-/********************************** (C) COPYRIGHT *******************************
- * File Name          : main.c (V5F)
- * Author             : Open SHARC Debugger
- * Version            : V0.1.0
- * Description        : V5F 主核 —— ICE-2000 替身的全部业务都在这一侧。
- *******************************************************************************/
-/* ==========================================================================
- * 和官方例程的差别：
- *   - 官方例程里 V5F 只发个 HSEM 信号量就把活交回 V3F；
- *     本工程反过来：V3F 把 V5F 叫醒后就彻底躺平，V5F 接管 USBHS + SPI + 协议。
- *   - V5F **不调 SystemInit()**：SYSCLK/PLL 是 V3F 配好的，V5F 只反推自己的频率。
- *     谁要是给 V5F 也加一句 SystemInit()，两核会同时改 RCC，PLL 会抖。
- * ========================================================================== */
-#include "debug.h"
-#include "hardware.h"
+/******************************************************************************
+ * Open SHARC Debugger — V5F Core (400 MHz) APP Entry
+ *
+ * V5F APP runs at 0x08020000 (woken up by V3F APP). Its responsibilities:
+ *   1. Initialize USBHS composite device (IF0 ADI ICE-2000, IF1 HID IAP, IF2/3 CDC);
+ *   2. Run 25 MHz SPI3 + double-buffered USBHS JTAG engine & dynamic VIO18 control;
+ *   3. Drive onboard WS2812 RGB status LED (TIM8_CH1N + DMA1 when USB3/UHSIF off);
+ *   4. Optionally run USB 3.0 + 100 MS/s UHSIF trace when ICE_ENABLE_USBSS_UHSIF=1.
+ ******************************************************************************/
 #include "board_cfg.h"
+#include "debug.h"
+#include "recovery.h"
+#include "ice2000_proto.h"
+#include "usb_glue.h"
+#if ICE_ENABLE_USBSS_UHSIF
+#include "usbss_trace.h"
+#include "uhsif_capture.h"
+#endif
+#include "ws2812_led.h"
 
-/*********************************************************************
- * @fn      main
- *
- * @brief   V5F 主程序。Hardware() 不返回。
- *
- * @return  none
- */
+#ifdef ICE_SCOPE_TOGGLE
+extern void jtag_scope_init(void);
+extern void jtag_scope_poll(void);
+#endif
+
 int main(void)
 {
     SystemAndCoreClockUpdate();
     Delay_Init();
-    USART_Printf_Init(ICE_DEBUG_BAUD);
 
-    printf("\r\n[V5F] boot, SystemCoreClk:%d\r\n", SystemCoreClock);
+    recovery_init();
+    jtag_init();
+    ice_core_init();
+    usb_glue_reset();
+    composite_init();
 
-    /* 双核模式：把 V3F 从 STOP 里叫出来（V3F 若只是 WFI 也不会被打扰）。
-     * 单核 V5F 模式下这两句没意义，但没有副作用，保留以便切换。 */
-#if (Run_Core == Run_Core_V3FandV5F)
-    HSEM_FastTake(HSEM_ID0);
-    HSEM_ReleaseOneSem(HSEM_ID0, 0);
+#if ICE_ENABLE_USBSS_UHSIF
+    usbss_trace_init();
+#endif
+    ws2812_init();
+
+#ifdef ICE_SCOPE_TOGGLE
+    jtag_scope_init();
 #endif
 
-    Hardware();
+    cdc_write("SHARC APP v1.0.1: ADI IF0, HID IF1, CDC IF2/3.\r\n");
 
-    while (1)
-    {
+    for (;;) {
+        composite_poll();
+#if ICE_ENABLE_USBSS_UHSIF
+        uhsif_capture_poll();
+        usbss_trace_poll();
+#endif
+        recovery_poll();
+        ws2812_poll();
+#ifdef ICE_SCOPE_TOGGLE
+        jtag_scope_poll();
+#endif
     }
 }

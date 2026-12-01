@@ -127,7 +127,7 @@ def main():
         elif a.action in ['hold','loader','run']:
             op={'hold':7,'loader':6,'run':5}[a.action]; d.command(op); print(a.action,'acknowledged')
         elif a.action=='flash':
-            if not a.file: p.error('flash requires release_v1/sharc_app.bin')
+            if not a.file: p.error('flash requires build/devkit/sharc_app.bin')
             info=d.describe()
             if info['mode']!='IAP': raise RuntimeError('Use loader first, wait for enumeration, then flash')
             data=Path(a.file).read_bytes()

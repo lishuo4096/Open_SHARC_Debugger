@@ -1,11 +1,8 @@
-C:\MounRiver\Project\Open_SHARC_Debugger\Open_SHARC_Debugger.wvsln:
 BuildOrder=Open_SHARC_Debugger_V3F,Open_SHARC_Debugger_V5F
 -arm:${eclipse_home}\toolchain\arm-none-eabi-gcc\bin
 -build:${eclipse_home}\toolchain\Build Tools\bin
 -openocd name:openocd.exe
 -openocd path:${eclipse_home}\toolchain\OpenOCD\bin
 -rv:${eclipse_home}\toolchain\RISC-V Embedded GCC\bin
-C:\MounRiver\Project\Open_SHARC_Debugger\V3F
 ..\V3F
-C:\MounRiver\Project\Open_SHARC_Debugger\V5F
 ..\V5F

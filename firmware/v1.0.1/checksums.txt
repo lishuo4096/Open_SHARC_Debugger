@@ -1,0 +1,3 @@
+e78791dee0bcdb0a38141229309568f820fb94b6ce5e394e849de95fa957a296  sharc_app_v1.0.1.bin  (size=80932 bytes, crc32=f82ba200)
+31c73f81ca8fcf99ea32a917a8648ccceeb77eaaa46c86abf37eb44523d04392  sharc_app_v1.0.1.hex  (size=227678 bytes, crc32=9960a266)
+56c1efd580b265a81abb28695b034bf7367396d65bcbc2a23d638ff27c84c8a8  sharc_iap_devkit.hex  (size=23648 bytes, crc32=64afb34c)

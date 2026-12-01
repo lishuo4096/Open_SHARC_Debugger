@@ -1,3 +1,0 @@
-sharc_app_v1.0.bin: size=80928 bytes, crc32=34859f6d, sha256=025a585547edc78035df09adb98bf0589dd93a20cbcfefbb98fa94f925ab6a5c
-sharc_app_v1.0.hex: size=227657 bytes, crc32=fffde44f, sha256=f0e4246a2ae5a5bb2097a83b8b84ddb4828f185e85a6f564ad04188f432fbc8f
-sharc_iap_devkit.hex: size=23648 bytes, crc32=1a04e7a7, sha256=2fb69f98a9b1906b3653d6be39779f4980cfa5f571879b7ccc7d3e75d8034eef

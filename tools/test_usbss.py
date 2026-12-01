@@ -26,7 +26,7 @@ def main():
                  'ss_state':struct.unpack('<14I',hs.command(12))}
             if hasattr(ss.handle,'get_report_descriptor'):
                 out['ss_report_descriptor']=bytes(ss.handle.get_report_descriptor()).hex()
-            Path('release_devkit_v1/usb_dual_20261127.json').write_text(json.dumps(out,indent=2),encoding='utf-8')
+            Path('build/devkit_uhsif/usb_dual_20261127.json').write_text(json.dumps(out,indent=2),encoding='utf-8')
             print(json.dumps(out,indent=2))
         finally: ss.close()
     finally: hs.close()

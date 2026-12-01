@@ -1,6 +1,7 @@
 # Build outputs & IDE caches
 .mrs/
 *.snapshot
+build/
 build_v3f/
 build_v5f/
 **/obj/
@@ -12,7 +13,8 @@ build_v5f/
 *.lst
 *.exe
 
-# Local release & raw capture dumps (clean V1.0 binaries live in firmware/v1.0/)
+# Local archives, legacy releases & raw capture dumps (clean binaries live in firmware/)
+_local_archive/
 release_v1/
 release_devkit_v1/
 release_scope_toggle_20261129/

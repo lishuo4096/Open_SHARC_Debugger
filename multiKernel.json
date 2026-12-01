@@ -1,0 +1,13 @@
+{
+	"kernels": [
+		{
+			"name": "V3F",
+			"isMaster": true
+		},
+		{
+			"name": "V5F",
+			"isMaster": false
+		}
+	],
+	"Description": "Open SHARC Debugger — CH32H417WEU6 dual-core RISC-V (V3F 100MHz + V5F 400MHz) Analog Devices ICE-2000 compatible JTAG debugger."
+}

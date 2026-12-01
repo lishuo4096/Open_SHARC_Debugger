@@ -58,7 +58,7 @@ def app_pipes():
         finally: usb.util.dispose_resources(d)
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--flash',type=Path); p.add_argument('--result',type=Path,default=Path(__file__).resolve().parents[1]/'release_v1/usb_smoke_result.json'); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--flash',type=Path); p.add_argument('--result',type=Path,default=Path(__file__).resolve().parents[1]/'build/devkit/usb_smoke_result.json'); a=p.parse_args()
     results={}; d=wait_mode('IAP'); d.command(7); management_echo(d); d.close()
     results['iap_hid_echo']='PASS'; results['iap_cdc_port']=iap_cdc()
     if a.flash:
@@ -66,7 +66,7 @@ def main():
         subprocess.run([sys.executable,str(Path(__file__).with_name('sharc_usb.py')),'flash',str(a.flash)],check=True)
         results['usb_download_crc_commit']='PASS'
     d=wait_mode('IAP'); info=d.describe()
-    if not info['valid_app']: d.close(); raise RuntimeError('No valid APP; use --flash release_v1/sharc_app.bin')
+    if not info['valid_app']: d.close(); raise RuntimeError('No valid APP; use --flash build/devkit/sharc_app.bin')
     d.command(5); d.close(); d=wait_mode('APP'); management_echo(d)
     results['app_management_transport']=d.info['transport']; d.close()
     results['adi_fw_reply']=app_pipes(); results['app_cdc_pipe_echo']='PASS'

@@ -22,12 +22,12 @@ def main():
         elapsed=time.monotonic()-started
         rest=p.communicate(timeout=30)[0]
         if p.returncode: raise RuntimeError(rest)
-        (root/'release_devkit_v1/cces_concurrent_usb3_20261127.txt').write_text(first+rest,encoding='utf-8')
+        (root/'build/devkit_uhsif/cces_concurrent_usb3_20261127.txt').write_text(first+rest,encoding='utf-8')
         state=json.loads(rest)
         result={'usbss_echo_reports':256,'seconds':elapsed,
                 'ice_message':[c['title'] for c in state['controls'] if c['id']==1059],
                 'ui_method':'WM_COMMAND/BN_CLICKED; no mouse input'}
-        (root/'release_devkit_v1/cces_concurrent_usb3_20261127.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
+        (root/'build/devkit_uhsif/cces_concurrent_usb3_20261127.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
         print(json.dumps(result,indent=2))
     finally: ss.close()
 
