@@ -419,21 +419,54 @@ void jtag_init(void)
 /* ==========================================================================
  * 对外：电压 / TRST
  * ========================================================================== */
+#if JTAG_NATIVE_VIO
+static void vio18_apply_sel(uint32_t sel)
+{
+    uint32_t prev_sel = (PWR->CTLR & PWR_CTLR_VSEL_VIO18) >> 10;
+    uint32_t reset_mask = EXTI->INTENR & EXTI_Line2;
+
+    RCC_HB1PeriphClockCmd(RCC_HB1Periph_PWR, ENABLE);
+    /* PF2 (SOFT_RESET_N) sits on VIO18: guard EXTI2 during rail transition. */
+    EXTI->INTENR &= ~EXTI_Line2;
+
+    /* DS p.91: VIO18_IO_HSLV MUST be 0 before raising VIO18 above 2.7 V. */
+    if (sel >= 3u) {
+        AFIO->PCFR1 &= ~AFIO_PCFR1_VIO18_IO_HSLV;
+    }
+
+    /* Internal VIO18 LDO cannot sink current; pulse 100b (10 mA discharge)
+     * briefly when stepping DOWN so the 2.4 uF rail drops promptly. */
+    if (s_voltage_inited && (PWR->CTLR & PWR_CTLR_VIO_SWCR) && sel < prev_sel && prev_sel <= 3u) {
+        uint32_t disc_us = (prev_sel - sel >= 2u) ? 250u : 120u;
+        PWR->CTLR = (PWR->CTLR & ~PWR_CTLR_VSEL_VIO18) | PWR_CTLR_VIO_SWCR | (4u << 10);
+        Delay_Us(disc_us);
+    }
+
+    PWR->CTLR = (PWR->CTLR & ~PWR_CTLR_VSEL_VIO18) |
+        PWR_CTLR_VIO_SWCR | ((sel & 7u) << 10);
+    Delay_Ms(2);
+
+    /* Enable HSLV for 1.8 V / 2.5 V high-speed JTAG signaling; keep 0 at 3.3 V. */
+    if (sel == 1u || sel == 2u) {
+        AFIO->PCFR1 |= AFIO_PCFR1_VIO18_IO_HSLV;
+    } else {
+        AFIO->PCFR1 &= ~AFIO_PCFR1_VIO18_IO_HSLV;
+    }
+
+    EXTI_ClearITPendingBit(EXTI_Line2);
+    EXTI->INTENR |= reset_mask;
+}
+#endif
+
 void jtag_set_voltage(uint32_t voltage_code)
 {
     if(voltage_code<1 || voltage_code>3) return;
     if(s_voltage_inited && voltage_code == s_voltage_code) return;
+#if JTAG_NATIVE_VIO
+    vio18_apply_sel(voltage_code);
+#endif
     s_voltage_code = voltage_code;
     s_voltage_inited = 1;
-#if JTAG_NATIVE_VIO
-    /* RM table: 001=1.8V, 010=2.5V, 011=3.3V. One RMW avoids a
-     * transient 000 (1.2V) and preserves VDD12 and other power controls. */
-    RCC_HB1PeriphClockCmd(RCC_HB1Periph_PWR, ENABLE);
-    AFIO->PCFR1 &= ~AFIO_PCFR1_VIO18_IO_HSLV;
-    PWR->CTLR = (PWR->CTLR & ~PWR_CTLR_VSEL_VIO18) |
-        PWR_CTLR_VIO_SWCR | (voltage_code << 10);
-    Delay_Ms(2);
-#endif
 #if ICE_VOLTAGE_GPIO_ENABLE
     /* 1 = 1.8 V → 00，2 = 2.5 V → 10，3 = 3.3 V → 11
      * ⚠ 这两个脚在 CH32H417 板上的实际去向取决于电平转换电路；若拿到的是
@@ -591,6 +624,16 @@ uint32_t jtag_diagnostic(uint32_t action,const uint8_t *p,uint16_t n,uint8_t out
         if(!n || (n&1) || n>54) return 2;
         for(unsigned i=0;i<n/2;i++) { tms[i]=p[i*2]; tdi[i]=p[i*2+1]; }
         return jtag_shift_pairs(tms,tdi,out,n/2)?4:0;
+    }
+    if(action==8) {
+        if(n!=1 || p[0]>3) return 2;
+#if JTAG_NATIVE_VIO
+        vio18_apply_sel(p[0]);
+#endif
+        s_voltage_code = p[0];
+        s_voltage_inited = 1;
+        words[0]=PWR->CTLR; words[1]=PWR->CSR; words[2]=AFIO->PCFR1; words[3]=s_voltage_code;
+        memcpy(out,words,56); return 0;
     }
     if(action==7) {
         GPIO_InitTypeDef g={0};

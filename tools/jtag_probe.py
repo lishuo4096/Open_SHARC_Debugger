@@ -53,9 +53,10 @@ def dump_trace(d,path):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument('action',choices=['status','idcode','scan','config','arm','stop','trace'])
+    p.add_argument('action',choices=['status','idcode','scan','config','arm','stop','trace','voltage'])
     p.add_argument('--backend',choices=['gpio','spi'],default='gpio')
     p.add_argument('--half-us',type=int,default=5)
+    p.add_argument('--volts',choices=['1.2','1.8','2.5','3.3'],default='3.3')
     p.add_argument('--out',type=Path)
     p.add_argument('--ss',action='store_true',help='use independent 1209:D419 USBSS HID')
     a=p.parse_args(); d=Device(superspeed=a.ss)
@@ -69,6 +70,11 @@ def main():
             result={'idcode':f'0x{code:08x}','samples':count,'status':status(d)}
         elif a.action=='scan':
             d.command(10,2,bytes([a.backend=='gpio',a.half_us])); result=scan(d)
+        elif a.action=='voltage':
+            vmap={'1.2':0,'1.8':1,'2.5':2,'3.3':3}
+            r=struct.unpack_from('<4I',d.command(10,8,bytes([vmap[a.volts]])))
+            result={'volts':a.volts,'pwr_ctlr':f'0x{r[0]:08x}','pwr_csr':f'0x{r[1]:08x}',
+                    'afio_pcfr1':f'0x{r[2]:08x}','vio18_hslv':(r[2]>>16)&1,'voltage_code':r[3]}
         elif a.action in ['arm','stop']:
             d.command(10,3,bytes([a.action=='arm'])); result=status(d)
         else:

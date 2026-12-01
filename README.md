@@ -14,6 +14,7 @@
   - USBHS Bulk OUT 与 SPI3 移位 **双缓冲并行**，单次 512 B USB 包整批喂给 JTAG；
   - 混合 TMS 换态拍通过预缓存寄存器掩码快速切换至 GPIO，以 5 MHz 周期精准位敲输出。
 - **免拆机 USB IAP 现场升级**：内置 64 KB 独立 V3F Bootloader + CRC32 清单校验 + 双按键硬件恢复（`BOOT_N` / `SOFT_RESET_N`），日常升级 APP 无需外接 WCH-Link。
+- **动态 JTAG 电平联动（1.8 V / 2.5 V / 3.3 V）**：自动联动 CCES `JTAG I/O Voltage` 档位到 CH32H417 片内 `VIO18` LDO（支持降压 10 mA 主动泄放与 `VIO18_IO_HSLV` 自动切换，空载实测精准输出 `1.8 / 2.5 / 3.3 V`）。
 - **板载 WS2812 状态灯效（`PA5 / TIM8_CH1N`）**：硬件 `TIM8_CH1N` 自校准 800 kHz PWM 驱动，通信期间零阻塞静默输出，实时反映上电、待枚举、空闲待命、高速通信与错误状态。
 - **保留可插拔式 100 MS/s UHSIF 透明逻辑分析仪源码**：V1.0 正式发布版默认关闭 USB 3.0 与 UHSIF 采样（设备枚举干净，仅呈现单个 ICE-2000 设备），开发/抓波时可通过 `--enable-uhsif` 一键重新编译启用。
 
@@ -72,10 +73,12 @@
 
 ## 🛠️ 固件构建与烧录
 
+> **电压选档提醒**：本板 JTAG 引脚直连 CH32H417 `VIO18` 域（无外置电平隔离芯片），使用前请确保 CCES 中选择的 `JTAG I/O Voltage`（`1.8 / 2.5 / 3.3 V`）与目标 DSP 板实际 I/O 电平一致，避免目标板上拉经 ESD 二极管向 `VIO18` 倒灌。
+
 ### 预编译固件（V1.0）
 可直接从 [`firmware/v1.0/`](firmware/v1.0/) 或本仓库 GitHub Releases 获取：
 - `sharc_iap_devkit.hex`：首次使用 WCH-Link 通过 SWD 烧录到 `0x08000000`（仅首次需要）；
-- `sharc_app_v1.0.bin`（80,652 B，CRC32 `764c0341`）：日常通过 USB IAP 烧录的 V1.0 APP 固件包。
+- `sharc_app_v1.0.bin`（80,924 B，CRC32 `3af5d37e`）：日常通过 USB IAP 烧录的 V1.0 APP 固件包。
 
 ### 从源码编译（MounRiver GCC12）
 ```powershell
