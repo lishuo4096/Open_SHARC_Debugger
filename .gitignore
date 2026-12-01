@@ -1,0 +1,39 @@
+# Build outputs & IDE caches
+.mrs/
+*.snapshot
+build_v3f/
+build_v5f/
+**/obj/
+*.o
+!Common/Vendor/UHSIF/ch32h417_uhsif_it.o
+*.d
+*.elf
+*.map
+*.lst
+*.exe
+
+# Local release & raw capture dumps (clean V1.0 binaries live in firmware/v1.0/)
+release_v1/
+release_devkit_v1/
+release_scope_toggle_20261129/
+*.vcd
+*.log
+
+# Installed Python dependency folders & bytecode
+tools/deps/
+tools/usb_host_deps/
+**/__pycache__/
+*.pyc
+
+# Local debug logs, private paths & third-party references (keep only docs/assets/)
+docs/*
+!docs/assets/
+README_V0.1.md
+tools/hardware/
+tools/probe_composite.py
+tools/wch_h417.mjs
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
