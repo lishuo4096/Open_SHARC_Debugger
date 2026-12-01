@@ -1,23 +1,30 @@
 /* Single WS2812 status LED driven by hardware TIM8_CH1N on PA5 (AF3, VDDIO 3.3V).
  *
- * - Self-calibrates TIM8 tick frequency against V5F's 400 MHz cycle counter to
- *   guarantee exact 800 kHz (1.25 us period, ~350 ns T0H / ~800 ns T1H).
- * - Checks idle output polarity on PA5 at init so idle is guaranteed LOW.
- * - Updates at ~40 Hz (~31 us hardware PWM burst = 0.12% CPU) and defers while
- *   a JTAG raw scan is actively streaming, adding zero latency to 25 MHz JTAG.
+ * Linked with ICE_ENABLE_USBSS_UHSIF:
+ * - Default V1.0 (ICE_ENABLE_USBSS_UHSIF == 0): pure hardware TIM8_UP + DMA1_Channel1
+ *   streaming from shared SRAM (.usb_dma). CPU only fills 26 uint16_t duty slots
+ *   (< 0.5 us) and returns immediately, enabling smooth 40 Hz flashing effects
+ *   even during 25 MHz JTAG traffic with zero CPU blocking.
+ * - Diagnostic build (ICE_ENABLE_USBSS_UHSIF == 1): zero-DMA polling fallback
+ *   that stays silent during active scans to avoid bus contention with UHSIF.
  */
 #include "ws2812_led.h"
+#include "board_cfg.h"
 #include "ch32h417_conf.h"
 #include "debug.h"
 #include "recovery.h"
 
 #if defined(Core_V5F) && defined(ICE_DEVKIT_KEYS)
 
+#define WS2812_USE_DMA (!ICE_ENABLE_USBSS_UHSIF)
+
 static uint16_t s_period = 125u;
 static uint16_t s_t0h    = 35u;
 static uint16_t s_t1h    = 80u;
 static uint8_t  s_ready;
+#if !WS2812_USE_DMA
 static uint8_t  s_scan_busy;
+#endif
 
 static uint32_t s_boot_cycle;
 static uint32_t s_last_frame_cycle;
@@ -25,7 +32,15 @@ static uint32_t s_last_act_cycle;
 static uint32_t s_last_err_cycle;
 static uint8_t  s_has_act;
 static uint8_t  s_has_err;
+#if !WS2812_USE_DMA
 static uint8_t  s_act_latched;
+#else
+/* 24 GRB bits + 2 trailing 0 slots (idle LOW). Must live in shared main SRAM
+ * (.usb_dma) because DMA1 cannot access V5F private DTCM. */
+#define WS2812_DMA_SLOTS     26u
+#define DMAMUX_REQ_TIM8_UP   36u
+static __attribute__((section(".usb_dma"), aligned(4))) uint16_t s_dma_buf[WS2812_DMA_SLOTS];
+#endif
 static uint32_t s_frame_ms;
 
 static inline uint32_t rd_cycle(void)
@@ -35,12 +50,11 @@ static inline uint32_t rd_cycle(void)
     return v;
 }
 
-/* Smooth 0..255 triangle-to-cosine-like breathing curve (returns 0..255). */
+/* Smooth 0..255 quadratic ease-in-out breathing curve (no float math). */
 static uint8_t breath_curve(uint32_t phase_256)
 {
     uint32_t x = phase_256 & 0xFFu;
     if (x >= 128u) x = 255u - x;        /* 0..127 */
-    /* Quadratic ease-in-out -> smooth organic breathing without float math */
     uint32_t y;
     if (x < 64u) {
         y = (x * x) >> 5;               /* 0..128 */
@@ -71,6 +85,47 @@ static void hsv_to_rgb(uint8_t h, uint8_t s, uint8_t v,
     }
 }
 
+#if WS2812_USE_DMA
+static void ws2812_send_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    if (!s_ready) return;
+
+    uint32_t grb = ((uint32_t)g << 16) | ((uint32_t)r << 8) | (uint32_t)b;
+    TIM_TypeDef *tim = TIM8;
+
+    /* Stop previous transfer (completed ~24.9 ms ago at 40 Hz) */
+    tim->CTLR1     &= (uint16_t)~TIM_CEN;
+    tim->DMAINTENR &= (uint16_t)~TIM_UDE;
+    DMA1_Channel1->CFGR &= (uint32_t)~DMA_CFGR1_EN;
+
+    for (unsigned i = 0; i < 24u; i++) {
+        s_dma_buf[i] = (grb & (1u << (23u - i))) ? s_t1h : s_t0h;
+    }
+    s_dma_buf[24] = 0u;
+    s_dma_buf[25] = 0u;
+    __asm volatile("fence rw,rw" ::: "memory");
+
+    /* Latch shadow CH1CVR = 0 with UDE masked so UG does not trigger DMA */
+    tim->CH1CVR = 0u;
+    tim->CNT    = 0u;
+    tim->SWEVGR = TIM_UG;
+    tim->INTFR  = 0u;
+
+    /* One-shot 16-bit M2P DMA: TIM8_UP -> DMA1_Channel1 -> TIM8->CH1CVR */
+    DMA1->INTFCR        = DMA_GIF1 | DMA_TCIF1 | DMA_HTIF1 | DMA_TEIF1;
+    DMA1_Channel1->CNTR = WS2812_DMA_SLOTS;
+    DMA1_Channel1->CFGR = DMA_DIR_PeripheralDST |
+                          DMA_MemoryInc_Enable |
+                          DMA_PeripheralDataSize_HalfWord |
+                          DMA_MemoryDataSize_HalfWord |
+                          DMA_Mode_Normal |
+                          DMA_Priority_Low |
+                          DMA_CFGR1_EN;
+
+    tim->DMAINTENR |= TIM_UDE;
+    tim->CTLR1     |= TIM_CEN;
+}
+#else
 static void ws2812_send_rgb(uint8_t r, uint8_t g, uint8_t b)
 {
     if (!s_ready) return;
@@ -97,7 +152,6 @@ static void ws2812_send_rgb(uint8_t r, uint8_t g, uint8_t b)
         tim->CH1CVR = (grb & (1u << bit)) ? s_t1h : s_t0h;
     }
 
-    /* Wait for bit 1 -> bit 0 load, then preload 0 (idle LOW). */
     {
         uint32_t budget = 20000u;
         while (!(tim->INTFR & TIM_UIF)) {
@@ -107,7 +161,6 @@ static void ws2812_send_rgb(uint8_t r, uint8_t g, uint8_t b)
         tim->CH1CVR = 0u;
     }
 
-    /* Wait for bit 0 completion so shadow register latches 0 (PA5 LOW). */
     {
         uint32_t budget = 20000u;
         while (!(tim->INTFR & TIM_UIF)) {
@@ -117,6 +170,7 @@ static void ws2812_send_rgb(uint8_t r, uint8_t g, uint8_t b)
         tim->CTLR1 &= (uint16_t)~TIM_CEN;
     }
 }
+#endif
 
 void ws2812_init(void)
 {
@@ -163,6 +217,7 @@ void ws2812_init(void)
     TIM8->CCER    = TIM_CC1NE;                                       /* CC1E=0, CC1NE=1, CC1NP=0 */
     TIM8->BDTR    = TIM_MOE;
     TIM8->CTLR1   = TIM_ARPE;
+    TIM8->DMAINTENR = 0u;
     TIM8->SWEVGR  = TIM_UG;
     TIM8->INTFR   = 0u;
 
@@ -171,6 +226,15 @@ void ws2812_init(void)
     if (GPIOA->INDR & GPIO_Pin_5) {
         TIM8->CCER |= TIM_CC1NP;
     }
+
+#if WS2812_USE_DMA
+    RCC_HBPeriphClockCmd(RCC_HBPeriph_DMA1, ENABLE);
+    /* DMAMUX channel 0 (DMA1_Channel1) <- TIM8_UP (request 36, stored as 35) */
+    DMAMUX->CFGR0_3 = (DMAMUX->CFGR0_3 & ~0x7Fu) | (DMAMUX_REQ_TIM8_UP - 1u);
+    DMA1_Channel1->CFGR  = 0u;
+    DMA1_Channel1->PADDR = (uint32_t)&TIM8->CH1CVR;
+    DMA1_Channel1->MADDR = (uint32_t)s_dma_buf;
+#endif
 
     s_ready = 1u;
     s_boot_cycle = rd_cycle();
@@ -193,12 +257,19 @@ void ws2812_notify_error(void)
 
 void ws2812_set_scan_busy(int busy)
 {
+#if !WS2812_USE_DMA
     s_scan_busy = busy ? 1u : 0u;
+#else
+    (void)busy;
+#endif
 }
 
 void ws2812_poll(void)
 {
-    if (!s_ready || s_scan_busy) return;
+    if (!s_ready) return;
+#if !WS2812_USE_DMA
+    if (s_scan_busy) return;
+#endif
 
     uint32_t now = rd_cycle();
     /* Refresh every 25 ms (~40 Hz) = 10,000,000 cycles @ 400 MHz */
@@ -218,9 +289,8 @@ void ws2812_poll(void)
         s_has_act = 0u;
     }
 
-    /* During continuous high-speed JTAG traffic, latch bright activity color once
-     * and keep PA5/TIM8 completely silent until the burst finishes (0 us overhead,
-     * zero switching noise on VDDIO during 25 MHz TDO sampling). */
+#if !WS2812_USE_DMA
+    /* Non-DMA UHSIF diagnostic build: latch activity color once and stay quiet. */
     if (s_has_act && !s_has_err) {
         if (!s_act_latched) {
             s_act_latched = 1u;
@@ -230,6 +300,7 @@ void ws2812_poll(void)
         return;
     }
     s_act_latched = 0u;
+#endif
 
     if (s_frame_ms < 1200u) {
         /* 1. Power-on rainbow sweep (1.2 s) */
@@ -240,13 +311,18 @@ void ws2812_poll(void)
         /* 2. Error alert: red double-pulse */
         uint32_t phase = (s_frame_ms / 100u) & 3u;
         r = (phase == 0u || phase == 2u) ? 48u : 4u;
+    } else if (s_has_act) {
+        /* 3. Active JTAG / Flash traffic (DMA mode): lively emerald-cyan pulse (~8 Hz) */
+        uint8_t br  = breath_curve((s_frame_ms * 2u) & 0xFFu);
+        uint8_t val = (uint8_t)(12u + ((uint32_t)br * 42u) / 255u);
+        hsv_to_rgb(108u, 220u, val, &r, &g, &b);
     } else if (!composite_configured()) {
-        /* 3. Waiting for USB enumeration: warm amber breathing (~2.5 s) */
-        uint8_t br = breath_curve((s_frame_ms / 10u) & 0xFFu);
+        /* 4. Waiting for USB enumeration: warm amber breathing (~2.5 s) */
+        uint8_t br  = breath_curve((s_frame_ms / 10u) & 0xFFu);
         uint8_t val = (uint8_t)(2u + ((uint32_t)br * 28u) / 255u);
         hsv_to_rgb(24u, 245u, val, &r, &g, &b);
     } else {
-        /* 4. USB ready & idle: calm aurora cyan-to-blue breathing (~3.2 s) */
+        /* 5. USB ready & idle: calm aurora cyan-to-blue breathing (~3.2 s) */
         uint8_t br  = breath_curve((s_frame_ms / 13u) & 0xFFu);
         uint8_t hue = (uint8_t)(132u + (((uint32_t)breath_curve((s_frame_ms / 25u) & 0xFFu) * 38u) >> 8));
         uint8_t val = (uint8_t)(4u + ((uint32_t)br * 28u) / 255u);

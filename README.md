@@ -15,7 +15,7 @@
   - 混合 TMS 换态拍通过预缓存寄存器掩码快速切换至 GPIO，以 5 MHz 周期精准位敲输出。
 - **免拆机 USB IAP 现场升级**：内置 64 KB 独立 V3F Bootloader + CRC32 清单校验 + 双按键硬件恢复（`BOOT_N` / `SOFT_RESET_N`），日常升级 APP 无需外接 WCH-Link。
 - **动态 JTAG 电平联动（1.8 V / 2.5 V / 3.3 V）**：自动联动 CCES `JTAG I/O Voltage` 档位到 CH32H417 片内 `VIO18` LDO（支持降压 10 mA 主动泄放与 `VIO18_IO_HSLV` 自动切换，空载实测精准输出 `1.8 / 2.5 / 3.3 V`）。
-- **板载 WS2812 状态灯效（`PA5 / TIM8_CH1N`）**：硬件 `TIM8_CH1N` 自校准 800 kHz PWM 驱动，通信期间零阻塞静默输出，实时反映上电、待枚举、空闲待命、高速通信与错误状态。
+- **板载 WS2812 状态灯效（`PA5 / TIM8_CH1N + DMA1`）**：V1.0 默认（关闭 USB3/UHSIF 时）自动启用 `TIM8_UP + DMA1_Channel1` 纯硬件 DMA 推送（CPU 仅填 26 项占空比队列，`< 0.5 µs` 零阻塞），支持上电彩虹、待机极光呼吸与通信期动态闪烁；开启 `--enable-uhsif` 时自动切回零 DMA 轮询模式。
 - **保留可插拔式 100 MS/s UHSIF 透明逻辑分析仪源码**：V1.0 正式发布版默认关闭 USB 3.0 与 UHSIF 采样（设备枚举干净，仅呈现单个 ICE-2000 设备），开发/抓波时可通过 `--enable-uhsif` 一键重新编译启用。
 
 ---
@@ -66,7 +66,7 @@
 | **上电启动（前 1.2 s）** | 柔和彩虹色环扫过 | 自检 RGB 通道与固件启动 |
 | **等待 USB 枚举** | 暖琥珀色慢呼吸（~2.5 s） | USB 尚未被主机配置 |
 | **USB 就绪待机** | 极光青↔深海蓝双色渐变呼吸（~3.2 s） | 已识别为 ADI ICE-2000，等待调试连接 |
-| **JTAG / Flash 通信活跃** | 明亮翠绿青白常亮（通信期静默零切换） | 正在进行高速扫描、调试或烧录，空闲 250 ms 后恢复呼吸 |
+| **JTAG / Flash 通信活跃** | 翠绿青白 8 Hz 动态脉动闪烁（DMA 零阻塞） | 正在进行高速扫描、调试或烧录，空闲 250 ms 后平滑恢复呼吸 |
 | **扫描 / SPI 异常** | 红色双闪（持续 1.5 s） | 检测到 JTAG 扫描或 SPI 传输异常 |
 
 ---
@@ -78,7 +78,7 @@
 ### 预编译固件（V1.0）
 可直接从 [`firmware/v1.0/`](firmware/v1.0/) 或本仓库 GitHub Releases 获取：
 - `sharc_iap_devkit.hex`：首次使用 WCH-Link 通过 SWD 烧录到 `0x08000000`（仅首次需要）；
-- `sharc_app_v1.0.bin`（80,924 B，CRC32 `3af5d37e`）：日常通过 USB IAP 烧录的 V1.0 APP 固件包。
+- `sharc_app_v1.0.bin`（80,928 B，CRC32 `34859f6d`）：日常通过 USB IAP 烧录的 V1.0 APP 固件包。
 
 ### 从源码编译（MounRiver GCC12）
 ```powershell
