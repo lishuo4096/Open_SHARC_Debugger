@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>简体中文</strong> | <a href="README_EN.md">English</a>
+</p>
+
 # Open SHARC Debugger (V1.1.0)
 
 基于 **WCH CH32H417WEU6**（双核 RISC-V：V5F 400 MHz + V3F 100 MHz）开源实现的 **双模仿真调试器（Analog Devices ICE-2000 + ADI USBi）**，一块板子同时覆盖 **SHARC+ / SHARC DSP（CCES 3.1.0）** 与 **SigmaDSP（SigmaStudio 4.7）** 调试与烧录，配套纯 C 零依赖 Windows 原生双模切换与固件升级上位机 `Open_SHARC_Tool.exe`。
