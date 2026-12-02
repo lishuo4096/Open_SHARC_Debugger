@@ -44,7 +44,8 @@ def run(args):
     subprocess.run([str(x) for x in args], check=True, cwd=ROOT)
 
 
-def ihex(data, base):
+def ihex_segments(segments):
+    """Generate a single Intel HEX file from [(base_addr, data_bytes), ...]."""
     lines = []
     old = None
 
@@ -52,14 +53,19 @@ def ihex(data, base):
         b = bytes([len(payload)]) + struct.pack(">H", addr) + bytes([kind]) + payload
         return ":" + (b + bytes([-sum(b) & 255])).hex().upper()
 
-    for off in range(0, len(data), 16):
-        a = base + off
-        high = a >> 16
-        if high != old:
-            lines.append(record(0, 4, struct.pack(">H", high)))
-            old = high
-        lines.append(record(a & 65535, 0, data[off : off + 16]))
+    for base, data in segments:
+        for off in range(0, len(data), 16):
+            a = base + off
+            high = a >> 16
+            if high != old:
+                lines.append(record(0, 4, struct.pack(">H", high)))
+                old = high
+            lines.append(record(a & 65535, 0, data[off : off + 16]))
     return "\n".join(lines + [":00000001FF"]) + "\n"
+
+
+def ihex(data, base):
+    return ihex_segments([(base, data)])
 
 
 def build(name, core, ld, entry_src, iap=False):
@@ -70,10 +76,12 @@ def build(name, core, ld, entry_src, iap=False):
     src += [f"{core}/User/system_ch32h417.c", f"{core}/User/ch32h417_it.c"]
     if not iap:
         src += [
+            "Common/Recovery/mode_cfg.c",
             "Common/Recovery/cdc_debug.c",
             "Common/Recovery/ws2812_led.c",
             "Common/Common/jtag_spi.c",
             "Common/Common/ice2000_proto.c",
+            "Common/Common/usbi_proto.c",
             "Common/Common/usb_glue.c",
         ]
         if ENABLE_UHSIF:
@@ -166,6 +174,17 @@ def export_release(out_dir: Path, version: str):
         shutil.copy2(iap_src, iap_dst)
         files.append(iap_dst)
 
+    fi_hex_src = out_dir / "sharc_first_install.hex"
+    fi_bin_src = out_dir / "sharc_first_install.bin"
+    if fi_hex_src.exists():
+        fi_hex_dst = rel_dir / f"sharc_first_install_{version}.hex"
+        shutil.copy2(fi_hex_src, fi_hex_dst)
+        files.append(fi_hex_dst)
+    if fi_bin_src.exists():
+        fi_bin_dst = rel_dir / f"sharc_first_install_{version}.bin"
+        shutil.copy2(fi_bin_src, fi_bin_dst)
+        files.append(fi_bin_dst)
+
     lines = []
     for f in files:
         data = f.read_bytes()
@@ -210,8 +229,9 @@ def main():
     else:
         OUTPUT = Path(f"build/{a.board}")
 
+    iap_bin = None
     if a.only in ["iap", "all"]:
-        build("sharc_iap", "V3F", "IAP/Ld/Link_iap.ld", "IAP/User/main.c", iap=True)
+        iap_bin = build("sharc_iap", "V3F", "IAP/Ld/Link_iap.ld", "IAP/User/main.c", iap=True)
     if a.only in ["app", "all"]:
         v3 = build("sharc_app_v3f", "V3F", "V3F/Ld/Link_app_v3f.ld", "V3F/User/main.c")
         v5 = build("sharc_app_v5f", "V5F", "V5F/Ld/Link_app_v5f.ld", "V5F/User/main.c")
@@ -227,6 +247,22 @@ def main():
         manifest = header + struct.pack("<2I", zlib.crc32(header), 0x314B4F56)
         (out / "manifest.bin").write_bytes(manifest)
         (out / "manifest.hex").write_text(ihex(manifest, 0x76000), encoding="ascii")
+        if iap_bin is not None:
+            assert len(iap_bin) <= 0x10000
+            fi_hex = ihex_segments([(0x00000, iap_bin), (0x10000, bytes(image)), (0x76000, manifest)])
+            (out / "sharc_first_install.hex").write_text(fi_hex, encoding="ascii")
+            fi_bin = bytearray(b"\xff" * (0x76000 + len(manifest)))
+            fi_bin[: len(iap_bin)] = iap_bin
+            fi_bin[0x10000 : 0x10000 + len(image)] = image
+            fi_bin[0x76000 : 0x76000 + len(manifest)] = manifest
+            (out / "sharc_first_install.bin").write_bytes(fi_bin)
+            print(
+                "First-Install merged image:",
+                len(fi_bin),
+                "bytes BIN /",
+                len(fi_hex),
+                "bytes HEX (IAP + APP + Manifest)",
+            )
         (out / "image.json").write_text(
             json.dumps(
                 {

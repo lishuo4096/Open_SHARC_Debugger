@@ -42,6 +42,8 @@ static uint8_t  s_act_latched;
 static __attribute__((section(".usb_dma"), aligned(4))) uint16_t s_dma_buf[WS2812_DMA_SLOTS];
 #endif
 static uint32_t s_frame_ms;
+static uint8_t  s_led_mode;
+static uint8_t  s_burn;
 
 static inline uint32_t rd_cycle(void)
 {
@@ -264,6 +266,16 @@ void ws2812_set_scan_busy(int busy)
 #endif
 }
 
+void ws2812_set_mode(uint8_t mode)
+{
+    s_led_mode = mode;
+}
+
+void ws2812_set_burn(uint8_t active)
+{
+    s_burn = active ? 1u : 0u;
+}
+
 void ws2812_poll(void)
 {
     if (!s_ready) return;
@@ -311,18 +323,29 @@ void ws2812_poll(void)
         /* 2. Error alert: red double-pulse */
         uint32_t phase = (s_frame_ms / 100u) & 3u;
         r = (phase == 0u || phase == 2u) ? 48u : 4u;
+    } else if (s_burn) {
+        /* 2b. USBI EEPROM burn: amber-crimson rapid pulse (~6 Hz) */
+        uint8_t br  = breath_curve((s_frame_ms * 3u / 2u) & 0xFFu);
+        uint8_t val = (uint8_t)(10u + ((uint32_t)br * 44u) / 255u);
+        hsv_to_rgb(6u, 245u, val, &r, &g, &b);
     } else if (s_has_act) {
-        /* 3. Active JTAG / Flash traffic (DMA mode): lively emerald-cyan pulse (~8 Hz) */
+        /* 3. Active traffic (DMA mode): emerald-cyan (ICE-2000) or magenta (USBI) */
         uint8_t br  = breath_curve((s_frame_ms * 2u) & 0xFFu);
         uint8_t val = (uint8_t)(12u + ((uint32_t)br * 42u) / 255u);
-        hsv_to_rgb(108u, 220u, val, &r, &g, &b);
+        hsv_to_rgb(s_led_mode ? 212u : 108u, 220u, val, &r, &g, &b);
     } else if (!composite_configured()) {
         /* 4. Waiting for USB enumeration: warm amber breathing (~2.5 s) */
         uint8_t br  = breath_curve((s_frame_ms / 10u) & 0xFFu);
         uint8_t val = (uint8_t)(2u + ((uint32_t)br * 28u) / 255u);
         hsv_to_rgb(24u, 245u, val, &r, &g, &b);
+    } else if (s_led_mode) {
+        /* 5b. USBI ready & idle: royal violet-to-indigo breathing (~3.2 s) */
+        uint8_t br  = breath_curve((s_frame_ms / 13u) & 0xFFu);
+        uint8_t hue = (uint8_t)(192u + (((uint32_t)breath_curve((s_frame_ms / 25u) & 0xFFu) * 28u) >> 8));
+        uint8_t val = (uint8_t)(4u + ((uint32_t)br * 28u) / 255u);
+        hsv_to_rgb(hue, 235u, val, &r, &g, &b);
     } else {
-        /* 5. USB ready & idle: calm aurora cyan-to-blue breathing (~3.2 s) */
+        /* 5a. ICE-2000 ready & idle: calm aurora cyan-to-blue breathing (~3.2 s) */
         uint8_t br  = breath_curve((s_frame_ms / 13u) & 0xFFu);
         uint8_t hue = (uint8_t)(132u + (((uint32_t)breath_curve((s_frame_ms / 25u) & 0xFFu) * 38u) >> 8));
         uint8_t val = (uint8_t)(4u + ((uint32_t)br * 28u) / 255u);
@@ -339,5 +362,7 @@ void ws2812_poll(void) {}
 void ws2812_notify_activity(void) {}
 void ws2812_notify_error(void) {}
 void ws2812_set_scan_busy(int busy) { (void)busy; }
+void ws2812_set_mode(uint8_t mode) { (void)mode; }
+void ws2812_set_burn(uint8_t active) { (void)active; }
 
 #endif

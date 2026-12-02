@@ -6,6 +6,10 @@
 #include "debug.h"
 #include "usb_glue.h"
 #include "ice2000_proto.h"
+#ifndef ICE_IAP
+#include "mode_cfg.h"
+#include "usbi_proto.h"
+#endif
 #include <string.h>
 #define DMA __attribute__((section(".usb_dma"),aligned(64)))
 static DMA uint8_t ep0[64],hid_rx[64],hid_tx[64],cdc_rx[512],cdc_tx[512];
@@ -27,6 +31,14 @@ static uint16_t bulk_mps=512;
 static volatile uint8_t *txctrl(unsigned ep) { return &USBHSD->UEP1_TX_CTRL+4*(ep-1); }
 static volatile uint8_t *rxctrl(unsigned ep) { return &USBHSD->UEP1_RX_CTRL+4*(ep-1); }
 static volatile uint16_t *txlen(unsigned ep) { return &USBHSD->UEP1_TX_LEN+2*(ep-1); }
+static int is_usbi_mode(void)
+{
+#ifndef ICE_IAP
+    return app_active_mode()==APP_MODE_USBI;
+#else
+    return 0;
+#endif
+}
 static void tx_arm(unsigned ep,uint16_t n)
 {
     __asm volatile("fence rw,rw" ::: "memory");
@@ -42,6 +54,7 @@ static void ep0_send(void)
 {
     uint16_t n=ep0_remaining>64?64:ep0_remaining;
     if(n) { memcpy(ep0,ep0_ptr,n); ep0_ptr+=n; ep0_remaining-=n; }
+    __asm volatile("fence rw,rw" ::: "memory");
     USBHSD->UEP0_TX_LEN=n;
     USBHSD->UEP0_TX_CTRL=(ep0_toggle?USBHS_UEP_T_TOG_DATA1:0)|USBHS_UEP_T_RES_ACK;
     ep0_toggle^=1;
@@ -50,29 +63,34 @@ static void ep0_send(void)
 static void status_in(void) { ep0_remaining=ep0_zlp=0; ep0_toggle=1; ep0_send(); }
 static void endpoints(void)
 {
-    unsigned tx=(1u<<0)|(1u<<3)|(1u<<4)|(1u<<7),rx=(1u<<0)|(1u<<3)|(1u<<4);
+    unsigned tx=(1u<<0),rx=(1u<<0);
+    if(!is_usbi_mode()) {
+        tx|=(1u<<3)|(1u<<4)|(1u<<7); rx|=(1u<<3)|(1u<<4);
 #ifndef ICE_IAP
-    tx|=(1u<<1)|(1u<<5); rx|=(1u<<2)|(1u<<6); adi_busy=0; adi_ep=1;
+        tx|=(1u<<1)|(1u<<5); rx|=(1u<<2)|(1u<<6); adi_busy=0; adi_ep=1;
 #endif
+    }
     /* IAP handoff is not a peripheral reset. Stop endpoints and automatic
      * toggling before writing DATA0; otherwise the old toggle may survive. */
     USBHSD->UEP_TX_EN=0; USBHSD->UEP_RX_EN=0;
     USBHSD->UEP_TX_TOG_AUTO=0; USBHSD->UEP_RX_TOG_AUTO=0;
     USBHSD->UEP0_DMA=(uint32_t)ep0; USBHSD->UEP0_MAX_LEN=64;
-    USBHSD->UEP3_RX_DMA=(uint32_t)hid_rx; USBHSD->UEP3_TX_DMA=(uint32_t)hid_tx; USBHSD->UEP3_MAX_LEN=64;
-    USBHSD->UEP4_RX_DMA=(uint32_t)cdc_rx; USBHSD->UEP4_TX_DMA=(uint32_t)cdc_tx; USBHSD->UEP4_MAX_LEN=bulk_mps;
-    USBHSD->UEP7_MAX_LEN=16;
+    if(!is_usbi_mode()) {
+        USBHSD->UEP3_RX_DMA=(uint32_t)hid_rx; USBHSD->UEP3_TX_DMA=(uint32_t)hid_tx; USBHSD->UEP3_MAX_LEN=64;
+        USBHSD->UEP4_RX_DMA=(uint32_t)cdc_rx; USBHSD->UEP4_TX_DMA=(uint32_t)cdc_tx; USBHSD->UEP4_MAX_LEN=bulk_mps;
+        USBHSD->UEP7_MAX_LEN=16;
 #ifndef ICE_IAP
-    USBHSD->UEP1_TX_DMA=(uint32_t)adi_tx; USBHSD->UEP2_RX_DMA=(uint32_t)adi_rx2;
-    USBHSD->UEP5_TX_DMA=(uint32_t)adi_tx; USBHSD->UEP6_RX_DMA=(uint32_t)adi_rx6;
-    USBHSD->UEP1_MAX_LEN=USBHSD->UEP2_MAX_LEN=USBHSD->UEP5_MAX_LEN=USBHSD->UEP6_MAX_LEN=bulk_mps;
+        USBHSD->UEP1_TX_DMA=(uint32_t)adi_tx; USBHSD->UEP2_RX_DMA=(uint32_t)adi_rx2;
+        USBHSD->UEP5_TX_DMA=(uint32_t)adi_tx; USBHSD->UEP6_RX_DMA=(uint32_t)adi_rx6;
+        USBHSD->UEP1_MAX_LEN=USBHSD->UEP2_MAX_LEN=USBHSD->UEP5_MAX_LEN=USBHSD->UEP6_MAX_LEN=bulk_mps;
 #endif
+    }
     for(unsigned i=1;i<=7;i++) { *txctrl(i)=USBHS_UEP_T_RES_NAK; *rxctrl(i)=USBHS_UEP_R_RES_NAK; *txlen(i)=0; }
     USBHSD->UEP0_TX_CTRL=USBHS_UEP_T_RES_NAK; USBHSD->UEP0_RX_CTRL=USBHS_UEP_R_RES_ACK;
     USBHSD->UEP_TX_TOG_AUTO=tx&~1u; USBHSD->UEP_RX_TOG_AUTO=rx&~1u;
     USBHSD->UEP_TX_EN=tx; USBHSD->UEP_RX_EN=rx;
     hid_busy=cdc_busy=0;
-    if(configured) {
+    if(configured && !is_usbi_mode()) {
         rx_arm(3); rx_arm(4);
 #ifndef ICE_IAP
         rx_arm(2); rx_arm(6);
@@ -109,7 +127,7 @@ static void setup(void)
             configured=value;
             bulk_mps=(USBHSD->MIS_ST&USBHS_UDMS_HS_MOD)?512:64;
 #ifndef ICE_IAP
-            usb_glue_reset(); ice_core_init();
+            if(!is_usbi_mode()) { usb_glue_reset(); ice_core_init(); }
 #endif
             endpoints(); break;
         case 8: small[0]=configured; p=small; n=1; break;
@@ -123,7 +141,15 @@ static void setup(void)
         case 11: if(value) { stall(); return; } break;
         default: stall(); return;
         }
-    } else if((type&0x60)==0x20 && index==HID_IF) {
+#ifndef ICE_IAP
+    } else if((type&0x60)==0x40 && is_usbi_mode()) {
+        uint16_t need_out=0;
+        if(usbi_vendor_setup(type,request,value,index,want,&p,&n,&need_out)!=0) { stall(); return; }
+        if(!(type&0x80) && need_out>0) {
+            ep0_out_kind=3; ep0_out_need=need_out; ep0_out_got=0; return;
+        }
+#endif
+    } else if(!is_usbi_mode() && (type&0x60)==0x20 && index==HID_IF) {
         switch(request) {
         case 1: if(type!=0xA1 || (value>>8)!=1 || (value&255)) { stall(); return; } p=last_hid; n=64; break;
         case 9:
@@ -135,7 +161,7 @@ static void setup(void)
         case 11: if(value>1) { stall(); return; } hid_protocol=value; break;
         default: stall(); return;
         }
-    } else if((type&0x60)==0x20 && index==CDC_IF) {
+    } else if(!is_usbi_mode() && (type&0x60)==0x20 && index==CDC_IF) {
         switch(request) {
         case 0x20: if(type!=0x21 || want!=7) { stall(); return; } ep0_out_kind=2; ep0_out_need=7; return;
         case 0x21: if(type!=0xA1) { stall(); return; } p=line_coding; n=7; break;
@@ -156,6 +182,22 @@ static void out0(void)
     if(ctrl&USBHS_UEP_R_SETUP_IS) { setup(); return; }
     if(ep0_out_need) {
         if(n>ep0_out_need-ep0_out_got || !(ctrl&USBHS_UEP_R_TOG_MATCH)) { stall(); return; }
+        __asm volatile("fence rw,rw" ::: "memory");
+#ifndef ICE_IAP
+        if(ep0_out_kind==3) {
+            if(n && usbi_ep0_out_chunk(ep0,n)!=0) { stall(); return; }
+            ep0_out_got=(uint16_t)(ep0_out_got+n);
+            if(ep0_out_got==ep0_out_need || n<64) {
+                ep0_out_need=0; ep0_out_kind=0;
+                if(usbi_ep0_out_finish()!=0) { stall(); return; }
+                status_in();
+            } else {
+                USBHSD->UEP0_RX_CTRL=(ctrl^USBHS_UEP_R_TOG_DATA1)&USBHS_UEP_R_TOG_MASK;
+            }
+            USBHSD->UEP0_RX_CTRL=(USBHSD->UEP0_RX_CTRL&USBHS_UEP_R_TOG_MASK)|USBHS_UEP_R_RES_ACK;
+            return;
+        }
+#endif
         memcpy(ep0_out+ep0_out_got,ep0,n); ep0_out_got+=n;
         if(ep0_out_got==ep0_out_need) {
             if(ep0_out_kind==1) hid_request(ep0_out,64);
@@ -201,6 +243,9 @@ void composite_poll(void)
     if(flags&USBHS_UDIF_BUS_RST) {
         configured=address_pending=0; ep0_remaining=ep0_out_need=ep0_out_got=0;
         ep0_out_kind=ep0_zlp=control_line=0; USBHSD->DEV_AD=0;
+#ifndef ICE_IAP
+        if(is_usbi_mode()) usbi_usb_reset();
+#endif
         endpoints(); USBHSD->INT_FG=USBHS_UDIF_BUS_RST; return;
     }
     if(flags&USBHS_UDIF_TRANSFER) {
@@ -209,7 +254,11 @@ void composite_poll(void)
             if(ep==0) {
                 USBHSD->UEP0_TX_CTRL&=~USBHS_UEP_T_DONE;
                 if(ep0_remaining||ep0_zlp) ep0_send();
-                else { USBHSD->UEP0_TX_CTRL=USBHS_UEP_T_RES_NAK; if(address_pending) { USBHSD->DEV_AD=address_value; address_pending=0; } }
+                else {
+                    USBHSD->UEP0_TX_CTRL=USBHS_UEP_T_RES_NAK;
+                    if(address_pending) { USBHSD->DEV_AD=address_value; address_pending=0; }
+                    if(is_usbi_mode()) recovery_after_reply();
+                }
             } else {
                 *txctrl(ep)=*txctrl(ep)&USBHS_UEP_T_TOG_MASK;
                 if(ep==3) { hid_busy=0; recovery_after_reply(); rx_arm(3); }
@@ -219,7 +268,7 @@ void composite_poll(void)
 #endif
             }
         } else if(ep==0) out0();
-        else {
+        else if(!is_usbi_mode()) {
             uint8_t good=*rxctrl(ep)&USBHS_UEP_R_TOG_MATCH;
             uint16_t n=ep==3?USBHSD->UEP3_RX_LEN:ep==4?USBHSD->UEP4_RX_LEN:ep==2?USBHSD->UEP2_RX_LEN:USBHSD->UEP6_RX_LEN;
             *rxctrl(ep)=*rxctrl(ep)&USBHS_UEP_R_TOG_MASK;
@@ -241,7 +290,7 @@ void composite_poll(void)
     }
     if(flags&USBHS_UDIF_LINK_RDY) USBHSD->INT_FG=USBHS_UDIF_LINK_RDY;
     if(flags&USBHS_UDIF_SUSPEND) USBHSD->INT_FG=USBHS_UDIF_SUSPEND;
-    if(!configured) return;
+    if(!configured || is_usbi_mode()) return;
     if(!cdc_busy && (control_line&1) && log_read!=log_write) {
         unsigned n=0; while(n<bulk_mps && log_read!=log_write) { cdc_tx[n++]=log_ring[log_read]; log_read=(log_read+1)&2047; }
         cdc_busy=1; tx_arm(4,n);

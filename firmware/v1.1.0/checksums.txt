@@ -1,0 +1,6 @@
+c2c5946228fbec852370918090f9d072efeb3e017dac62c65c2262456bc97b45  sharc_first_install_v1.1.0.hex  (size=261536 bytes, crc32=57715a35)
+ebf418b6e9df912fe1af300880479218e5a750672fc6d0b86446396a0b02ce20  sharc_first_install_v1.1.0.bin  (size=483360 bytes, crc32=5141632c)
+26b4fed488923630f60a0e7347640a04ddd8b20c57c1ce0bae7492dc120c8efd  sharc_app_v1.1.0.bin  (size=84520 bytes, crc32=68032fe3)
+963ebe685cbca98105fcee0702e541ffe6acc4edbbfc654c2f6966c6a381e6a5  sharc_app_v1.1.0.hex  (size=237766 bytes, crc32=5ae59df7)
+47ac7e84564b4ba1ddc8c12b2388f2e3d716086d3d1f165f72f10df4f13bbc2a  sharc_iap_devkit.hex  (size=23685 bytes, crc32=e5635e75)
+a0cb403bd02a7cd91ecfe10db6850c3b2a0f9a1795841605ef6145df18fb7582  Open_SHARC_Tool.exe  (size=120583 bytes, crc32=8398f4a4)

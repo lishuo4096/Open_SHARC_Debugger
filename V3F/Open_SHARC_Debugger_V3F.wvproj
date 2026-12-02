@@ -102,6 +102,7 @@
 					"${project}/Recovery/ws2812_led.c",
 					"${project}/Common/jtag_spi.c",
 					"${project}/Common/ice2000_proto.c",
+					"${project}/Common/usbi_proto.c",
 					"${project}/Common/usb_glue.c",
 					"${project}/Common/dbg_uart.c"
 				],

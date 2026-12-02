@@ -1,16 +1,20 @@
 /******************************************************************************
  * Open SHARC Debugger — V5F Core (400 MHz) APP Entry
  *
- * V5F APP runs at 0x08020000 (woken up by V3F APP). Its responsibilities:
- *   1. Initialize USBHS composite device (IF0 ADI ICE-2000, IF1 HID IAP, IF2/3 CDC);
- *   2. Run 25 MHz SPI3 + double-buffered USBHS JTAG engine & dynamic VIO18 control;
- *   3. Drive onboard WS2812 RGB status LED (TIM8_CH1N + DMA1 when USB3/UHSIF off);
- *   4. Optionally run USB 3.0 + 100 MS/s UHSIF trace when ICE_ENABLE_USBSS_UHSIF=1.
+ * V5F APP runs at 0x08020000 (woken up by V3F APP). Reads persistent mode
+ * config from Flash (0x08074000, untouched by IAP):
+ *   - Mode 0 (ICE-2000): USBHS composite (ADI ICE-2000 + HID + CDC),
+ *                        25 MHz SPI3 JTAG, dynamic VIO18, WS2812 cyan/emerald.
+ *   - Mode 1 (USBI):     Analog Devices USBi (VID 0456 / PID 7031, CyUSB.sys),
+ *                        3.125 MHz SPI3 on shared 14P header, EP0 0xB2~0xB6
+ *                        + 0xD0~0xD3 management, WS2812 violet/magenta.
  ******************************************************************************/
 #include "board_cfg.h"
 #include "debug.h"
 #include "recovery.h"
+#include "mode_cfg.h"
 #include "ice2000_proto.h"
+#include "usbi_proto.h"
 #include "usb_glue.h"
 #if ICE_ENABLE_USBSS_UHSIF
 #include "usbss_trace.h"
@@ -25,11 +29,33 @@ extern void jtag_scope_poll(void);
 
 int main(void)
 {
+    uint8_t vio_code = 3u;
+    uint8_t mode;
+
     SystemAndCoreClockUpdate();
     Delay_Init();
 
+    mode = mode_cfg_read(&vio_code);
+    app_set_active_mode(mode);
+
     recovery_init();
+
+    if (mode == APP_MODE_USBI) {
+        usbi_init(vio_code);
+        composite_init();
+        ws2812_init();
+        ws2812_set_mode(APP_MODE_USBI);
+
+        for (;;) {
+            composite_poll();
+            usbi_poll();
+            recovery_poll();
+            ws2812_poll();
+        }
+    }
+
     jtag_init();
+    jtag_set_voltage(vio_code);
     ice_core_init();
     usb_glue_reset();
     composite_init();
@@ -38,12 +64,13 @@ int main(void)
     usbss_trace_init();
 #endif
     ws2812_init();
+    ws2812_set_mode(APP_MODE_ICE2000);
 
 #ifdef ICE_SCOPE_TOGGLE
     jtag_scope_init();
 #endif
 
-    cdc_write("SHARC APP v1.0.1: ADI IF0, HID IF1, CDC IF2/3.\r\n");
+    cdc_write("SHARC APP v1.1.0: ICE-2000 + USBI dual mode.\r\n");
 
     for (;;) {
         composite_poll();

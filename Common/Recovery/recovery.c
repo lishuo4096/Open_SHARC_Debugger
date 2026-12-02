@@ -11,6 +11,7 @@ extern void boot_controls_handoff(void);
 #ifndef ICE_IAP
 #include "board_cfg.h"
 #include "ice2000_proto.h"
+#include "mode_cfg.h"
 #if ICE_ENABLE_USBSS_UHSIF
 #include "usbss_trace.h"
 #include "uhsif_capture.h"
@@ -89,12 +90,39 @@ void recovery_request(const uint8_t *in,uint16_t n,uint8_t out[64])
         out[8]=1;
 #else
         out[8]=2;
+        out[11]=app_active_mode();
+        put32(out+28,FW_VERSION_U32);
+        {
+            uint8_t svio=3u;
+            out[32]=mode_cfg_read(&svio);
+            out[33]=svio;
+        }
 #endif
         out[9]=1; out[10]=recovery_app_valid();
         put32(out+12,APP_BASE); put32(out+16,APP_LIMIT-APP_BASE);
         put32(out+20,received); put32(out+24,image_len); break;
     case OP_HOLD: held=1; break;
 #ifndef ICE_IAP
+    case OP_MODE: {
+        uint8_t svio=3u;
+        uint8_t smode=mode_cfg_read(&svio);
+        if(offset==0) {
+            out[8]=app_active_mode();
+            out[9]=smode;
+            out[10]=svio;
+            put32(out+12,FW_VERSION_U32);
+        } else if(offset==1) {
+            uint8_t want_mode=len>=1?in[10]:0;
+            uint8_t want_vio=len>=2?in[11]:0;
+            if(want_mode>APP_MODE_USBI) { status=ST_RANGE; break; }
+            if(mode_cfg_write(want_mode,want_vio)!=0) { status=ST_FLASH; break; }
+            out[8]=want_mode;
+            action=1; reply_done=0; held=1;
+        } else {
+            status=ST_BAD_REQUEST;
+        }
+        break;
+    }
     case 9: ice_trace_read(offset,out+8); break;
 #ifdef ICE_SCOPE_TOGGLE
     case 15: {
@@ -179,6 +207,12 @@ void recovery_request(const uint8_t *in,uint16_t n,uint8_t out[64])
     put32(out+4,status);
 }
 void recovery_after_reply(void) { if(action) reply_done=1; }
+void recovery_schedule_reboot(int to_iap)
+{
+    held=1;
+    action=to_iap?2:1;
+    reply_done=0;
+}
 void recovery_poll(void)
 {
 #ifdef ICE_IAP

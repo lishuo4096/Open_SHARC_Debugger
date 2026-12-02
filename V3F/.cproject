@@ -267,7 +267,7 @@
             </toolChain>
           </folderInfo>
           <sourceEntries>
-            <entry excluding="Startup/startup_ch32h417_v5f.S|Recovery/usbss_trace.c|Recovery/uhsif_capture.c|Recovery/cdc_debug.c|Recovery/ws2812_led.c|Common/jtag_spi.c|Common/ice2000_proto.c|Common/usb_glue.c|Common/dbg_uart.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+            <entry excluding="Startup/startup_ch32h417_v5f.S|Recovery/usbss_trace.c|Recovery/uhsif_capture.c|Recovery/cdc_debug.c|Recovery/ws2812_led.c|Common/jtag_spi.c|Common/ice2000_proto.c|Common/usbi_proto.c|Common/usb_glue.c|Common/dbg_uart.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
           </sourceEntries>
         </configuration>
       </storageModule>

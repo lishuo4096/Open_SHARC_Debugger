@@ -1,4 +1,7 @@
 #include "descriptors.h"
+#ifndef ICE_IAP
+#include "mode_cfg.h"
+#endif
 #include <stddef.h>
 #ifdef ICE_IAP
 /* Experimental local-development identity; obtain an assigned PID for release. */
@@ -51,10 +54,46 @@ static const uint8_t manufacturer[]={22,3,'O',0,'p',0,'e',0,'n',0,' ',0,'S',0,'H
 static const uint8_t product[]={20,3,'S',0,'H',0,'A',0,'R',0,'C',0,' ',0,'I',0,'A',0,'P',0};
 #else
 static const uint8_t product[]={20,3,'S',0,'H',0,'A',0,'R',0,'C',0,' ',0,'A',0,'P',0,'P',0};
+
+/* Analog Devices USBi (programmed): VID 0x0456 / PID 0x7031, bcdDevice 0x0201
+ * Single vendor-specific interface with 0 endpoints — exact match for CyUSB.sys. */
+static const uint8_t usbi_device_descriptor[18]={
+    18,1, 0x00,0x02, 0x00,0x00,0x00, 64,
+    0x56,0x04, 0x31,0x70, 0x01,0x02, 1,2,3, 1
+};
+static const uint8_t usbi_qualifier_descriptor[10]={
+    10,6, 0x00,0x02, 0x00,0x00,0x00, 64, 1,0
+};
+static uint8_t usbi_config_descriptor[18]={
+    9,2, 18,0, 1, 1, 0, 0x80, 50,
+    9,4, 0, 0, 0, 0xFF, 0, 0, 0
+};
+static const uint8_t usbi_mfg[]={
+    30,3,'A',0,'n',0,'a',0,'l',0,'o',0,'g',0,' ',0,'D',0,'e',0,'v',0,'i',0,'c',0,'e',0,'s',0
+};
+static const uint8_t usbi_prod[]={10,3,'U',0,'S',0,'B',0,'i',0};
+static const uint8_t usbi_ser[] ={10,3,'0',0,'0',0,'0',0,'1',0};
 #endif
+
 const uint8_t *descriptor_lookup(uint8_t type,uint8_t index,uint16_t interface,uint16_t *length)
 {
     *length=0;
+#ifndef ICE_IAP
+    if(app_active_mode()==APP_MODE_USBI) {
+        switch(type) {
+        case 1: if(index) break; *length=sizeof(usbi_device_descriptor); return usbi_device_descriptor;
+        case 2: case 7: if(index) break; usbi_config_descriptor[1]=type; *length=sizeof(usbi_config_descriptor); return usbi_config_descriptor;
+        case 6: *length=sizeof(usbi_qualifier_descriptor); return usbi_qualifier_descriptor;
+        case 3:
+            if(index==0) { *length=sizeof(lang); return lang; }
+            if(index==1) { *length=sizeof(usbi_mfg); return usbi_mfg; }
+            if(index==2) { *length=sizeof(usbi_prod); return usbi_prod; }
+            if(index==3) { *length=sizeof(usbi_ser); return usbi_ser; }
+            break;
+        }
+        return NULL;
+    }
+#endif
     switch(type) {
     case 1: if(index) break; *length=sizeof(device_descriptor); return device_descriptor;
     case 2: case 7: if(index) break; configuration_descriptor[1]=type; *length=CFG_LENGTH; return configuration_descriptor;
@@ -76,6 +115,12 @@ const uint8_t *descriptor_lookup(uint8_t type,uint8_t index,uint16_t interface,u
 }
 void descriptor_speed(int high_speed,uint8_t type)
 {
+#ifndef ICE_IAP
+    if(app_active_mode()==APP_MODE_USBI) {
+        usbi_config_descriptor[1]=type;
+        return;
+    }
+#endif
     configuration_descriptor[1]=type;
     for(unsigned i=9;i<CFG_LENGTH;i+=configuration_descriptor[i]) {
         if(configuration_descriptor[i+1]==5 && configuration_descriptor[i+3]==2) {
